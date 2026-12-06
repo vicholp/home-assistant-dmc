@@ -15,7 +15,7 @@ CONF_TOKEN = "token"
 CONF_STATION = "station"
 CONF_SCAN_INTERVAL = "scan_interval"
 
-DEFAULT_SCAN_INTERVAL = 600  # seconds
+DEFAULT_SCAN_INTERVAL = 900  # seconds
 MIN_SCAN_INTERVAL = 300
 REQUEST_TIMEOUT = 30
 # The model response is ~650 KB and only changes when a new run is published (00 and 12 UTC): poll rarely.

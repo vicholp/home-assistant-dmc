@@ -31,7 +31,7 @@ Rarezas verificadas contra la API real:
 ## Estructura
 
 - `custom_components/dmc/api.py`: parser puro (sin imports de HA), cubierto por `tests/test_api.py`.
-- `coordinator.py`: poll cada 600 s (mín 300). `DmcAuthError` → `ConfigEntryAuthFailed` (dispara reauth). Observación de más de 6 h → `UpdateFailed` (unavailable, no dato viejo). Los mensajes de error **no incluyen la URL** (lleva las credenciales).
+- `coordinator.py`: poll cada 900 s (mín 300). `DmcAuthError` → `ConfigEntryAuthFailed` (dispara reauth). Observación de más de 6 h → `UpdateFailed` (unavailable, no dato viejo). Los mensajes de error **no incluyen la URL** (lleva las credenciales).
 - `config_flow.py`: credenciales → selector de estación → valida con una consulta real. Incluye reauth y options flow.
 - `sensor.py`: temperatura, punto de rocío, humedad, presión (estación y nivel del mar), lluvia 6 h/24 h, viento (nudos) y promedio 10 min, dirección, radiación solar, y timestamp de última observación.
 
