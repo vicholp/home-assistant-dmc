@@ -1,0 +1,24 @@
+# secrets and private material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.tfvars
+*.sqlite
+*.sqlite3
+.claude/
+.idea/
+.vscode/
+.venv/
+__pycache__/
+*.pyc
+
+# python / dev
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+dev/config/*
+!dev/config/configuration.yaml

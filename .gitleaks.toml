@@ -1,0 +1,57 @@
+# Base config: gitleaks defaults + rules for personal/infra data the defaults miss.
+# Private deny-terms (client names, internal hostnames) are NOT stored here; safe-scan
+# appends them at scan time from ~/.config/safe-repo/deny-terms.txt.
+title = "safe-repo"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "scanner config itself"
+paths = ['''(^|/)\.gitleaks\.toml$''']
+
+[[rules]]
+id = "home-path"
+description = "Absolute home directory path (leaks the local username)"
+regex = '''(?:/home|/Users)/([a-z_][a-z0-9_-]{1,31})/'''
+secretGroup = 1
+keywords = ["/home/", "/users/"]
+[rules.allowlist]
+regexes = ['''(?i)^(user|username|runner|node|vscode|ubuntu|root|foo|bar|example|youruser|you|me|app|homeassistant|linuxbrew|docker)$''']
+
+[[rules]]
+id = "ipv4-address"
+description = "IPv4 address (not loopback / documentation ranges)"
+regex = '''\b((?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d))\b'''
+secretGroup = 1
+[rules.allowlist]
+regexes = ['''^(127\.\d+\.\d+\.\d+|0\.0\.0\.0|255\.255\.255\.\d+|192\.0\.2\.\d+|198\.51\.100\.\d+|203\.0\.113\.\d+)$''']
+
+[[rules]]
+id = "rut-chile"
+description = "Chilean RUT"
+regex = '''\b(\d{1,2}\.?\d{3}\.?\d{3}-[\dkK])\b'''
+secretGroup = 1
+
+[[rules]]
+id = "phone-chile"
+description = "Chilean mobile phone number"
+regex = '''(?:\+56[\s-]?9|\b9)[\s-]?\d{4}[\s-]?\d{4}\b'''
+
+[[rules]]
+id = "internal-hostname"
+description = "Internal-looking hostname"
+regex = '''\b[a-z0-9][a-z0-9-]*\.(?:internal|lan|corp|intra|home\.arpa)\b'''
+
+[[rules]]
+id = "url-credential-query"
+description = "Credential in a URL query string"
+regex = '''[?&](?:token|api_?key|apikey|access_token|password|secret)=([A-Za-z0-9+/=_%-]{12,})'''
+secretGroup = 1
+
+[[rules]]
+id = "private-file-path"
+description = "File that should never be committed"
+path = '''(?i)(^|/)(\.claude/|\.env(\.[^/]+)?$|[^/]+\.(pem|key|p12|tfvars|sqlite3?)$)'''
+[rules.allowlist]
+paths = ['''(?i)\.env\.example$''']

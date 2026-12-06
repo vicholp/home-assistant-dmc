@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# safe-scan {staged|worktree|push <remote_sha> <local_sha>|unpushed|history}
+#  staged    what is in the index
+#  worktree  what a commit could include: index + all tracked changes + untracked (non-ignored) files
+# Exit: 0 clean, 1 findings, 2 tool problem (fail closed). Findings are always redacted.
+set -u
+GITLEAKS_VERSION="8.30.1"
+mode="${1:-staged}"
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "safe-scan: not a git repo" >&2; exit 2; }
+cd "$root" || exit 2
+cfg="$root/.gitleaks.toml"
+[ -f "$cfg" ] || { echo "safe-scan: missing .gitleaks.toml (run safe-adopt)" >&2; exit 2; }
+
+if command -v gitleaks >/dev/null 2>&1 && [ "$(gitleaks version 2>/dev/null)" = "$GITLEAKS_VERSION" ]; then
+  GL=(gitleaks)
+elif command -v mise >/dev/null 2>&1 && mise exec "gitleaks@$GITLEAKS_VERSION" -- gitleaks version >/dev/null 2>&1; then
+  GL=(mise exec "gitleaks@$GITLEAKS_VERSION" -- gitleaks)
+else
+  echo "safe-scan: gitleaks $GITLEAKS_VERSION not found (try: mise install gitleaks@$GITLEAKS_VERSION)" >&2
+  exit 2
+fi
+
+tmp="$(mktemp)"; tmpidx=""
+trap 'rm -f "$tmp" "$tmpidx"' EXIT
+cp "$cfg" "$tmp"
+# Private deny-terms (one per line, # comments), merged at scan time. Never printed.
+terms="${SAFE_REPO_DENY_TERMS:-$HOME/.config/safe-repo/deny-terms.txt}"
+if [ -f "$terms" ]; then
+  alt="$(grep -vE '^\s*(#|$)' "$terms" | sed -e 's/[][\.*^$(){}?+|/]/\\&/g' | paste -sd'|' -)"
+  if [ -n "$alt" ]; then
+    printf '\n[[rules]]\nid = "deny-terms"\ndescription = "Private deny-list term"\nregex = '"'''"'(?i)(?:%s)'"'''"'\n' "$alt" >> "$tmp"
+  fi
+fi
+
+# Inline-ignore markers and ignore files are scanner bypasses. Only the human owner may allow them
+# (env var set outside Claude's commands; the Claude Code guard rejects commands that mention it).
+MARK='gitleaks'':allow'
+bypass_check() { # stdin: unified diff
+  [ "${SAFE_REPO_ALLOW_INLINE_IGNORE:-}" = "1" ] && return 0
+  local patch; patch="$(cat)"
+  if printf '%s\n' "$patch" | grep -E '^\+' | grep -vE '^\+\+\+' | grep -qiF "$MARK"; then
+    echo "safe-scan: BLOCKED - the change adds an inline scanner-ignore marker. Do not suppress findings; ask the repo owner." >&2; return 1
+  fi
+  if printf '%s\n' "$patch" | grep -E '^\+\+\+ ' | grep -qE '(^|/)\.gitleaksignore$'; then
+    echo "safe-scan: BLOCKED - the change touches .gitleaksignore. Ask the repo owner." >&2; return 1
+  fi
+  return 0
+}
+
+common=(--redact --no-banner --log-level warn -c "$tmp" --exit-code 1)
+range=""
+case "$mode" in
+  staged)
+    git diff --cached -U0 --no-color | bypass_check || exit 1
+    "${GL[@]}" git --staged "${common[@]}" ;;
+  worktree)
+    tmpidx="$(mktemp -u)"
+    cp "$(git rev-parse --git-path index)" "$tmpidx" 2>/dev/null || : > /dev/null
+    export GIT_INDEX_FILE="$tmpidx"
+    git add -A >/dev/null 2>&1 || { echo "safe-scan: could not snapshot worktree" >&2; exit 2; }
+    git diff --cached -U0 --no-color | bypass_check || exit 1
+    "${GL[@]}" git --staged "${common[@]}" ;;
+  push)
+    remote="${2:-}"; local_="${3:-}"
+    if [ -z "$remote" ] || echo "$remote" | grep -qE '^0+$'; then range="$local_ --not --remotes"; else range="$remote..$local_"; fi
+    # shellcheck disable=SC2086
+    git log -p -U0 --format= --no-color $range | bypass_check || exit 1
+    "${GL[@]}" git "${common[@]}" --log-opts="$range" ;;
+  unpushed)
+    if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then range='@{u}..HEAD'; else range='HEAD --not --remotes'; fi
+    # shellcheck disable=SC2086
+    git log -p -U0 --format= --no-color $range | bypass_check || exit 1
+    "${GL[@]}" git "${common[@]}" --log-opts="$range" ;;
+  history) "${GL[@]}" git "${common[@]}" ;;  # all committed history; uncommitted work is scanned at commit time
+  *) echo "usage: safe-scan {staged|worktree|push <remote_sha> <local_sha>|unpushed|history}" >&2; exit 2 ;;
+esac
+rc=$?
+[ $rc -eq 0 ] && exit 0
+[ $rc -eq 1 ] && { echo "safe-scan: FINDINGS ($mode). Remove the sensitive data and, if it was a real credential, rotate it. Do not suppress the finding; if you believe it is a false positive, ask the repo owner." >&2; exit 1; }
+echo "safe-scan: scanner error (rc=$rc)" >&2; exit 2

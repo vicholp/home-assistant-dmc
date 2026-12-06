@@ -1,0 +1,86 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "DMC credentials",
+        "description": "Email and token of the DMC API (climatologia.meteochile.gob.cl).",
+        "data": {
+          "email": "Email",
+          "token": "Token"
+        }
+      },
+      "station": {
+        "title": "Station",
+        "data": {
+          "station": "Station"
+        }
+      },
+      "reauth_confirm": {
+        "title": "DMC credentials",
+        "data": {
+          "email": "Email",
+          "token": "Token"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid email or token",
+      "cannot_connect": "Cannot connect to the DMC",
+      "no_data": "The station has no recent data"
+    },
+    "abort": {
+      "already_configured": "That station is already configured",
+      "reauth_successful": "Credentials updated"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": {
+          "scan_interval": "Polling interval (s)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "temperature": {
+        "name": "Temperature"
+      },
+      "dew_point": {
+        "name": "Dew point"
+      },
+      "humidity": {
+        "name": "Relative humidity"
+      },
+      "pressure_station": {
+        "name": "Station pressure"
+      },
+      "pressure_sea_level": {
+        "name": "Sea-level pressure"
+      },
+      "rain_6h": {
+        "name": "Rain 6 h"
+      },
+      "rain_24h": {
+        "name": "Rain 24 h"
+      },
+      "wind_speed": {
+        "name": "Wind speed"
+      },
+      "wind_speed_10m_avg": {
+        "name": "Wind speed 10 min average"
+      },
+      "wind_direction": {
+        "name": "Wind direction"
+      },
+      "solar_radiation": {
+        "name": "Solar radiation"
+      },
+      "observed_at": {
+        "name": "Last observation"
+      }
+    }
+  }
+}

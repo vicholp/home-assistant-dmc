@@ -1,0 +1,60 @@
+spec:
+  inputs:
+    execute_mirror_to_github:
+      description: "Mirror this project to GitHub (enabled by the owner's order on 2026-12-06)"
+      type: boolean
+      default: true
+---
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+variables:
+  EXECUTE_MIRROR_TO_GITHUB: $[[ inputs.execute_mirror_to_github ]]
+
+include:
+  - project: vicho-dev/gitlab-templates-legacy
+    ref: main
+    file: github/pull.yml
+    inputs:
+      github_repo_name: home-assistant-dmc
+
+# The shared template does not scan. This job scans the full history and the mirror waits for it.
+leak-scan:
+  stage: .pre
+  rules:
+    - if: $EXECUTE_MIRROR_TO_GITHUB == "false"
+      when: never
+    - when: always
+  image:
+    # pinned; digest at time of writing: sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+    name: $CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/zricethezav/gitleaks:v8.30.1
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - |
+      set -eu
+      [ -f .gitleaks.toml ] || { echo "leak-scan: .gitleaks.toml missing"; exit 1; }
+      cp .gitleaks.toml /tmp/gitleaks.toml
+      # Optional private deny-terms: protected CI *file* variable, one term per line. Never stored in the repo.
+      if [ -n "${GITLEAKS_DENY_TERMS_FILE:-}" ] && [ -s "$GITLEAKS_DENY_TERMS_FILE" ]; then
+        alt="$(grep -vE '^\s*(#|$)' "$GITLEAKS_DENY_TERMS_FILE" | sed -e 's/[][\.*^$(){}?+|/]/\\&/g' | paste -sd'|' -)"
+        [ -n "$alt" ] && printf '\n[[rules]]\nid = "deny-terms"\ndescription = "Private deny-list term"\nregex = '"'''"'(?i)(?:%s)'"'''"'\n' "$alt" >> /tmp/gitleaks.toml
+      fi
+      # Scanner-ignore bypasses anywhere in the history.
+      MARK='gitleaks'':allow'
+      git log -p -U0 --format= --no-color --all > /tmp/all.patch
+      if grep -E '^\+' /tmp/all.patch | grep -vE '^\+\+\+' | grep -qiF "$MARK" \
+         || grep -E '^\+\+\+ ' /tmp/all.patch | grep -qE '(^|/)\.gitleaksignore$'; then
+        echo "leak-scan: BLOCKED - history contains a scanner-ignore marker or .gitleaksignore"; exit 1
+      fi
+      gitleaks git --redact --no-banner --log-level warn -c /tmp/gitleaks.toml --exit-code 1 . \
+        || { echo "leak-scan: BLOCKED - findings in the history. Nothing will be mirrored."; exit 1; }
+
+# Extend the shared job. GitLab does not create pipelines made only of .pre/.post jobs,
+# so the mirror runs in a regular stage, and only after the scan passed.
+mirror-to-github:
+  stage: deploy
+  needs: [leak-scan]

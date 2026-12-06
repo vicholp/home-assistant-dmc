@@ -1,0 +1,86 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Credenciales DMC",
+        "description": "Correo y token de la API de la DMC (climatologia.meteochile.gob.cl).",
+        "data": {
+          "email": "Correo",
+          "token": "Token"
+        }
+      },
+      "station": {
+        "title": "Estación",
+        "data": {
+          "station": "Estación"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Credenciales DMC",
+        "data": {
+          "email": "Correo",
+          "token": "Token"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Correo o token inválido",
+      "cannot_connect": "No se pudo conectar con la DMC",
+      "no_data": "La estación no tiene datos recientes"
+    },
+    "abort": {
+      "already_configured": "Esa estación ya está configurada",
+      "reauth_successful": "Credenciales actualizadas"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones",
+        "data": {
+          "scan_interval": "Intervalo de consulta (s)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "temperature": {
+        "name": "Temperatura"
+      },
+      "dew_point": {
+        "name": "Punto de rocío"
+      },
+      "humidity": {
+        "name": "Humedad relativa"
+      },
+      "pressure_station": {
+        "name": "Presión de la estación"
+      },
+      "pressure_sea_level": {
+        "name": "Presión a nivel del mar"
+      },
+      "rain_6h": {
+        "name": "Lluvia 6 h"
+      },
+      "rain_24h": {
+        "name": "Lluvia 24 h"
+      },
+      "wind_speed": {
+        "name": "Viento"
+      },
+      "wind_speed_10m_avg": {
+        "name": "Viento promedio 10 min"
+      },
+      "wind_direction": {
+        "name": "Dirección del viento"
+      },
+      "solar_radiation": {
+        "name": "Radiación solar"
+      },
+      "observed_at": {
+        "name": "Última observación"
+      }
+    }
+  }
+}
