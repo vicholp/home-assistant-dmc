@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import re
 from typing import Any
+from zoneinfo import ZoneInfo
 
 _NUMBER = re.compile(r"^\s*(-?\d+(?:\.\d+)?)")
 
@@ -129,3 +130,126 @@ def _float(v: Any) -> float | None:
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+# ---------------------------------------------------------------- model forecast (WRF-DMC)
+
+# The station network is in Chile: day boundaries are local days, the API speaks UTC.
+CHILE_TZ = ZoneInfo("America/Santiago")
+_RUN_KEY = re.compile(r"^(\d{2})_(\d{2})_(gfs|ecmwf)$")
+
+
+@dataclass(frozen=True)
+class DayForecast:
+    day: date
+    t_max: float | None
+    t_min: float | None
+    rain_mm: float | None
+    first_hour: datetime  # local, first forecast hour that falls on this day
+    last_hour: datetime
+    hours: int
+
+
+@dataclass(frozen=True)
+class ModelForecast:
+    run: datetime  # UTC start of the model run used
+    source: str
+    days: dict[date, DayForecast]
+
+
+def _element(elementos: list[Any], sigla: str) -> dict[str, Any] | None:
+    for e in elementos:
+        if isinstance(e, dict) and isinstance(e.get("elemento"), dict) and e["elemento"].get("sigla") == sigla:
+            return e
+    return None
+
+
+def _latest_run(element: dict[str, Any], source: str, created: datetime) -> tuple[str, datetime]:
+    best: tuple[datetime, str] | None = None
+    for key in element:
+        m = _RUN_KEY.match(key)
+        if not m or m.group(3) != source:
+            continue
+        try:
+            run = created.replace(day=int(m.group(1)), hour=int(m.group(2)), minute=0, second=0, microsecond=0)
+        except ValueError:
+            # day does not exist in the creation month: it belongs to the previous one
+            prev = created.replace(day=1) - timedelta(days=1)
+            try:
+                run = prev.replace(day=int(m.group(1)), hour=int(m.group(2)), minute=0, second=0, microsecond=0)
+            except ValueError:
+                continue
+        if run > created:  # run day later than creation day => previous month
+            prev = created.replace(day=1) - timedelta(days=1)
+            try:
+                run = prev.replace(day=int(m.group(1)), hour=int(m.group(2)), minute=0, second=0, microsecond=0)
+            except ValueError:
+                continue
+        if best is None or run > best[0]:
+            best = (run, key)
+    if best is None:
+        raise DmcDataError(f"no {source} run in model payload")
+    return best[1], best[0]
+
+
+def _series(element: dict[str, Any], key: str) -> dict[datetime, float]:
+    run = element.get(key)
+    points = run.get("valorPronosticado") if isinstance(run, dict) else None
+    out: dict[datetime, float] = {}
+    if isinstance(points, list):
+        for p in points:
+            try:
+                ts = datetime.fromtimestamp(int(p["timeStamp"]), timezone.utc).astimezone(CHILE_TZ)
+                out[ts] = float(p["valor"])
+            except (KeyError, TypeError, ValueError):
+                continue
+    return out
+
+
+def parse_model(payload: Any, source: str = "gfs") -> ModelForecast:
+    """Latest run of one source, grouped by Chile-local day (hourly values)."""
+    data = check_payload(payload)
+    elementos = data.get("elementos")
+    if not isinstance(elementos, list):
+        raise DmcDataError("no elements in model payload")
+    try:
+        created = datetime.strptime(str(data.get("fechaCreacion")), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    except ValueError as err:
+        raise DmcDataError("bad creation date in model payload") from err
+    temp = _element(elementos, "T")
+    if temp is None:
+        raise DmcDataError("no temperature element in model payload")
+    key, run = _latest_run(temp, source, created)
+    t_series = _series(temp, key)
+    if not t_series:
+        raise DmcDataError("empty temperature series")
+    rain_el = _element(elementos, "RRhh")
+    r_series = _series(rain_el, key) if rain_el else {}
+    days: dict[date, DayForecast] = {}
+    for d in sorted({ts.date() for ts in t_series}):
+        temps = {ts: v for ts, v in t_series.items() if ts.date() == d}
+        rains = [v for ts, v in r_series.items() if ts.date() == d]
+        days[d] = DayForecast(
+            day=d,
+            t_max=max(temps.values()),
+            t_min=min(temps.values()),
+            rain_mm=round(sum(rains), 2) if rains else None,
+            first_hour=min(temps),
+            last_hour=max(temps),
+            hours=len(temps),
+        )
+    return ModelForecast(run=run, source=source, days=days)
+
+
+def usable(day: DayForecast, metric: str, today: date) -> bool:
+    """Whether the forecast covers enough of the day for this metric to be honest.
+
+    A day that is only partly covered (the series starts at query time) would give a
+    "max" or "min" that ignores hours already gone, so it is not reported.
+    """
+    if day.day > today:
+        return day.hours >= 22
+    if day.day < today:
+        return False
+    first = day.first_hour.hour
+    return {"t_max": first <= 12, "t_min": first <= 6, "rain_mm": first <= 3}[metric]

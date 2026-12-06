@@ -101,5 +101,83 @@ class ParseStationsTest(unittest.TestCase):
             api.parse_stations({"datosEstacion": []})
 
 
+
+def model(first_utc, hours, temps=None, rains=None, created="2026-12-06 11:00:00", run_key="06_00_gfs", extra=None):
+    base = int(datetime.strptime(first_utc, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc).timestamp())
+    def pts(vals):
+        return [{"timeStamp": base + 3600 * i, "fecha": "x", "valor": str(vals[i % len(vals)])} for i in range(hours)]
+    t = {"elemento": {"sigla": "T"}, run_key: {"valorPronosticado": pts(temps or [20.0])}}
+    r = {"elemento": {"sigla": "RRhh"}, run_key: {"valorPronosticado": pts(rains or [0.0])}}
+    for k, v in (extra or {}).items():
+        t[k] = {"valorPronosticado": pts(v)}
+    return {"fechaCreacion": created, "elementos": [t, r]}
+
+
+class ParseModelTest(unittest.TestCase):
+    def test_groups_by_local_day_and_aggregates(self):
+        # starts 2026-12-06 03:00 UTC = 00:00 Chile (UTC-3 in December), 48 h
+        temps = [10.0] * 12 + [25.0] + [15.0] * 35
+        f = api.parse_model(model("2026-12-06 03:00", 48, temps=temps))
+        d6 = f.days[datetime(2026, 12, 6).date()]
+        self.assertEqual((d6.t_max, d6.t_min, d6.hours), (25.0, 10.0, 24))
+        self.assertEqual(d6.first_hour.hour, 0)
+        self.assertEqual(f.days[datetime(2026, 12, 7).date()].t_max, 15.0)
+
+    def test_rain_is_summed_per_day(self):
+        f = api.parse_model(model("2026-12-06 03:00", 48, rains=[0.5, 0.0]))
+        self.assertEqual(f.days[datetime(2026, 12, 6).date()].rain_mm, 6.0)
+
+    def test_picks_latest_run_of_source(self):
+        p = model("2026-12-06 03:00", 3, temps=[1.0], run_key="05_12_gfs", extra={"06_00_gfs": [9.0], "06_00_ecmwf": [5.0]})
+        f = api.parse_model(p, "gfs")
+        self.assertEqual(f.days[datetime(2026, 12, 6).date()].t_max, 9.0)
+        self.assertEqual(f.run, datetime(2026, 12, 6, 0, tzinfo=timezone.utc))
+        self.assertEqual(api.parse_model(p, "ecmwf").days[datetime(2026, 12, 6).date()].t_max, 5.0)
+
+    def test_run_day_wraps_to_previous_month(self):
+        p = model("2026-12-01 03:00", 3, created="2026-12-01 05:00:00", run_key="30_12_gfs")
+        self.assertEqual(api.parse_model(p).run, datetime(2026, 11, 30, 12, tzinfo=timezone.utc))
+
+    def test_errors(self):
+        with self.assertRaises(api.DmcDataError):
+            api.parse_model({"fechaCreacion": "2026-12-06 11:00:00", "elementos": []})
+        with self.assertRaises(api.DmcDataError):
+            api.parse_model(model("2026-12-06 03:00", 3, run_key="06_00_ecmwf"), "gfs")
+        with self.assertRaises(api.DmcAuthError):
+            api.parse_model({"mensaje": "Token no corresponde al creado para su usuario"})
+
+
+class UsableTest(unittest.TestCase):
+    today = datetime(2026, 12, 6).date()
+
+    def day(self, first_utc, hours):
+        f = api.parse_model(model(first_utc, hours))
+        return f.days[self.today], f.days
+
+    def test_full_today_all_usable(self):
+        d, _ = self.day("2026-12-06 03:00", 48)
+        for m in ("t_max", "t_min", "rain_mm"):
+            self.assertTrue(api.usable(d, m, self.today))
+
+    def test_partial_today_depends_on_metric(self):
+        d, _ = self.day("2026-12-06 13:00", 48)  # starts 10:00 local
+        self.assertTrue(api.usable(d, "t_max", self.today))
+        self.assertFalse(api.usable(d, "t_min", self.today))
+        self.assertFalse(api.usable(d, "rain_mm", self.today))
+        late, _ = self.day("2026-12-06 20:00", 48)  # starts 17:00 local
+        self.assertFalse(api.usable(late, "t_max", self.today))
+
+    def test_future_day_needs_nearly_full_coverage(self):
+        _, days = self.day("2026-12-06 13:00", 30)  # tomorrow gets only part
+        tomorrow = days[datetime(2026, 12, 7).date()]
+        self.assertFalse(api.usable(tomorrow, "t_max", self.today))
+        _, days = self.day("2026-12-06 13:00", 48)
+        self.assertTrue(api.usable(days[datetime(2026, 12, 7).date()], "t_max", self.today))
+
+    def test_past_day_never_usable(self):
+        d, _ = self.day("2026-12-06 03:00", 48)
+        self.assertFalse(api.usable(d, "t_max", datetime(2026, 12, 7).date()))
+
+
 if __name__ == "__main__":
     unittest.main()

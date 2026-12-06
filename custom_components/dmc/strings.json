@@ -80,6 +80,24 @@
       },
       "observed_at": {
         "name": "Last observation"
+      },
+      "forecast_t_max_today": {
+        "name": "Forecast high today"
+      },
+      "forecast_t_max_tomorrow": {
+        "name": "Forecast high tomorrow"
+      },
+      "forecast_t_min_today": {
+        "name": "Forecast low today"
+      },
+      "forecast_t_min_tomorrow": {
+        "name": "Forecast low tomorrow"
+      },
+      "forecast_rain_mm_today": {
+        "name": "Forecast rain today"
+      },
+      "forecast_rain_mm_tomorrow": {
+        "name": "Forecast rain tomorrow"
       }
     }
   }

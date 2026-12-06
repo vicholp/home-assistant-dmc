@@ -7,7 +7,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
-from .coordinator import DmcCoordinator
+from .coordinator import DmcCoordinator, DmcForecastCoordinator
 
 PLATFORMS = [Platform.SENSOR]
 
@@ -15,7 +15,10 @@ PLATFORMS = [Platform.SENSOR]
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = DmcCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    # The forecast is a bonus: if it fails the entry still loads and only its sensors go unavailable.
+    forecast = DmcForecastCoordinator(hass, entry)
+    await forecast.async_refresh()
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {"observations": coordinator, "forecast": forecast}
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -26,7 +27,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import CONF_STATION, DOMAIN
-from .coordinator import DmcCoordinator
+from .api import CHILE_TZ
+from .coordinator import DmcCoordinator, DmcForecastCoordinator
 
 MEASUREMENT = SensorStateClass.MEASUREMENT
 
@@ -70,13 +72,19 @@ SENSORS: tuple[DmcSensorDescription, ...] = (
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    coordinator: DmcCoordinator = hass.data[DOMAIN][entry.entry_id]
+    data = hass.data[DOMAIN][entry.entry_id]
+    coordinator: DmcCoordinator = data["observations"]
     entities: list[SensorEntity] = [DmcSensor(coordinator, entry, d) for d in SENSORS]
     entities.append(DmcObservedAtSensor(coordinator, entry))
+    entities.extend(
+        DmcForecastSensor(data["forecast"], entry, offset, metric)
+        for offset in (0, 1)
+        for metric in ("t_max", "t_min", "rain_mm")
+    )
     async_add_entities(entities)
 
 
-class _Base(CoordinatorEntity[DmcCoordinator], SensorEntity):
+class _Base(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
 
     def __init__(self, coordinator: DmcCoordinator, entry: ConfigEntry, key: str) -> None:
@@ -114,3 +122,40 @@ class DmcObservedAtSensor(_Base):
     @property
     def native_value(self):
         return self.coordinator.data.observed_at
+
+
+_FORECAST_META = {
+    "t_max": (SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS),
+    "t_min": (SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS),
+    "rain_mm": (SensorDeviceClass.PRECIPITATION, UnitOfPrecipitationDepth.MILLIMETERS),
+}
+
+
+class DmcForecastSensor(_Base):
+    """Model forecast for the Chile-local day `offset` days from today (0 = today, 1 = tomorrow)."""
+
+    def __init__(self, coordinator: DmcForecastCoordinator, entry, offset: int, metric: str) -> None:
+        name = f"forecast_{metric}_{'today' if offset == 0 else 'tomorrow'}"
+        super().__init__(coordinator, entry, name)
+        self._offset = offset
+        self._metric = metric
+        self._attr_translation_key = name
+        self._attr_device_class, self._attr_native_unit_of_measurement = _FORECAST_META[metric]
+        self._attr_suggested_display_precision = 1
+
+    def _day(self):
+        return datetime.now(CHILE_TZ).date() + timedelta(days=self._offset)
+
+    @property
+    def native_value(self) -> float | None:
+        # Unknown, not partial: a day that was never covered enough is not reported.
+        return self.coordinator.data.values.get(self._day(), {}).get(self._metric)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str]:
+        model = self.coordinator.data.model
+        return {
+            "date": self._day().isoformat(),
+            "source": f"WRF-DMC ({model.source.upper()})",
+            "model_run_utc": model.run.isoformat(),
+        }

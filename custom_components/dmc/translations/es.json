@@ -80,6 +80,24 @@
       },
       "observed_at": {
         "name": "Última observación"
+      },
+      "forecast_t_max_today": {
+        "name": "Máxima pronosticada hoy"
+      },
+      "forecast_t_max_tomorrow": {
+        "name": "Máxima pronosticada mañana"
+      },
+      "forecast_t_min_today": {
+        "name": "Mínima pronosticada hoy"
+      },
+      "forecast_t_min_tomorrow": {
+        "name": "Mínima pronosticada mañana"
+      },
+      "forecast_rain_mm_today": {
+        "name": "Lluvia pronosticada hoy"
+      },
+      "forecast_rain_mm_tomorrow": {
+        "name": "Lluvia pronosticada mañana"
       }
     }
   }

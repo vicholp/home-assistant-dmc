@@ -26,7 +26,7 @@ Rarezas verificadas contra la API real:
 - Los valores son strings con unidad (`"15.6 °C"`, `"955.6 hPas."`, `"0.5 kt"`, `" 0.000 Watt/m2"`), y pueden ser `null`.
 - Las horas (`momento`) vienen en **UTC**. El orden de `datos` no es fiable: se toma el `momento` más reciente.
 - Rechaza User-Agents no-navegador: `const.USER_AGENT` empieza con `Mozilla/5.0`.
-- Los campos `temperaturaMinima12Horas`/`Maxima12Horas` se veían incoherentes con la temperatura actual: **no se exponen**.
+- `temperaturaMinima12Horas`/`temperaturaMaxima12Horas` NO son "últimas 12 h": son ventanas fijas en UTC (mín 00:00–12:00 UTC, máx 12:01–00:00 UTC del día siguiente). Por eso no calzan con la temperatura del momento. No se exponen. (Una versión anterior de esta nota los llamaba "incoherentes": era un error mío.)
 
 ## Estructura
 
@@ -35,6 +35,15 @@ Rarezas verificadas contra la API real:
 - `config_flow.py`: credenciales → selector de estación → valida con una consulta real. Incluye reauth y options flow.
 - `sensor.py`: temperatura, punto de rocío, humedad, presión (estación y nivel del mar), lluvia 6 h/24 h, viento (nudos) y promedio 10 min, dirección, radiación solar, y timestamp de última observación.
 
+## Pronóstico (modelo WRF-DMC)
+
+- Servicio oficial: `https://climatologia.meteochile.gob.cl/application/serviciosb/getDatosModelo/<codigo>?usuario=&token=` (ojo: `serviciosb`, con b). Documentación pública: `.../application/documentacion/getDocumento/24` (los `getDocumento/0..19` documentan el resto de servicios; conviene leerlos antes de inventar nada).
+- Respuesta de ~650 KB: últimas 5-6 corridas (GFS y ECMWF, 00 y 12 UTC) y varios elementos (`T`, `HR`, `VV`, `RR6h`, `RRhh`, `RRacum`, ...). Cada serie es horaria, en UTC, y **empieza en el momento de la consulta**.
+- **No hay pronóstico de "estado del cielo"** (soleado/nublado/lluvia) en la API: solo temperatura, humedad, viento y precipitación en mm. Los íconos del meteograma del portal (`graficoMeteogramaEstacion/<codigo>`) existen solo en el HTML de esa página; no se usan.
+- `DmcForecastCoordinator` (cada 3 h) usa la última corrida GFS (la que muestra el portal) y agrupa por día **local de Chile** (`America/Santiago`). Sensores: máxima, mínima y lluvia (suma de `RRhh`) de hoy y de mañana.
+- Como la serie empieza al consultar, una consulta de tarde no cubre la mínima de hoy. `api.usable()` define cuánta cobertura exige cada métrica (máx: serie desde ≤12:00 local; mín: ≤06:00; lluvia: ≤03:00; días futuros: ≥22 h). Los valores de cada día se **guardan en memoria** desde la primera consulta que lo cubrió bien, así que "mañana" calculado hoy pasa a ser "hoy" a medianoche. Tras un reinicio tarde en el día, los de hoy quedan `unknown` (no persisten). Nunca se reporta un valor parcial.
+- GFS vs ECMWF difieren hasta ~1,5 °C para mañana. El modelo subestimó la máxima de hoy en ~1,7 °C (24,2 pronosticada vs 25,9 observada).
+
 ## Decisiones (no revertir sin motivo)
 
 - Valor ausente, o con unidad distinta a la esperada, → `unknown`. Nunca 0 ni conversión silenciosa (`api.FIELDS` fija la unidad esperada por campo).
@@ -42,7 +51,7 @@ Rarezas verificadas contra la API real:
 
 ## Pendiente / sin verificar
 
-- Pronóstico a 5 días y otros productos de la DMC: no implementados.
+- Otros servicios documentados (`getEmaResumenDiario` con extremas observadas por día, `getRiesgoIncendio`, `getRecienteUvb`, ...) no implementados. Ojo: las claves de día del resumen diario y sus `momento` están en UTC, no en día local.
 - Frecuencia real de actualización por estación (varía; algunas llevan horas sin datos).
 - Límites de uso (rate limit) del token: no documentados.
 
